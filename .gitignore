@@ -13,3 +13,6 @@ sp6_*.txt
 # OS junk
 Thumbs.db
 desktop.ini
+
+# Built exe on the NAS for the Surface
+*.exe
