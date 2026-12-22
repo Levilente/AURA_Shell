@@ -15,6 +15,7 @@
 //!   aura-shell --version | --help
 
 mod app;
+mod apps;
 mod logging;
 mod window;
 

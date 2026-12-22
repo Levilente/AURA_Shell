@@ -10,6 +10,7 @@
 //! performance profile. The layer set is fixed sample content in M2; M3 puts
 //! real widgets on top of the same renderer.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroIsize;
 
@@ -17,23 +18,32 @@ use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
 };
 use wgpu::{
-    BindGroup, BindGroupEntry, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource,
-    BindingType, BlendState, Buffer, BufferBinding, BufferBindingType, BufferDescriptor,
-    BufferUsages, Color, ColorTargetState, ColorWrites, CommandEncoderDescriptor,
-    CurrentSurfaceTexture, Device, DeviceDescriptor, FragmentState, Instance, InstanceDescriptor,
-    LoadOp, MultisampleState, Operations, PipelineLayoutDescriptor, PowerPreference, PresentMode,
-    PrimitiveState, Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
-    RenderPipelineDescriptor, RequestAdapterOptions, ShaderModuleDescriptor, ShaderSource,
-    ShaderStages, StoreOp, Surface, SurfaceConfiguration, SurfaceTargetUnsafe, TextureFormat,
-    TextureViewDescriptor, VertexState,
+    AddressMode, BindGroup, BindGroupEntry, BindGroupLayoutDescriptor, BindGroupLayoutEntry,
+    BindingResource, BindingType, BlendState, Buffer, BufferBinding, BufferBindingType,
+    BufferDescriptor, BufferUsages, Color, ColorTargetState, ColorWrites,
+    CommandEncoderDescriptor, CurrentSurfaceTexture, Device, DeviceDescriptor, Extent3d,
+    FilterMode, FragmentState, Instance, InstanceDescriptor, LoadOp, MultisampleState,
+    Operations, Origin3d, PipelineLayoutDescriptor, PowerPreference, PresentMode, PrimitiveState,
+    Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
+    RenderPipelineDescriptor, RequestAdapterOptions, SamplerBindingType, SamplerDescriptor,
+    ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, Surface, SurfaceConfiguration,
+    SurfaceTargetUnsafe, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+    TextureViewDescriptor, TextureViewDimension, VertexAttribute, VertexBufferLayout,
+    VertexFormat, VertexState, VertexStepMode,
 };
 
 use crate::profile::PerformanceProfile;
+use crate::text::{FontFace, ATLAS_SIZE};
 use crate::theme::{MaterialKind, Rgba, Theme, ThemeMode};
+use crate::ui::{Frame, TextAlign};
 
 const SHADER: &str = include_str!("glass.wgsl");
+const UI_SHADER: &str = include_str!("ui.wgsl");
 /// 8 vec4<f32> = 32 floats = 128 bytes.
 const UNIFORM_FLOATS: usize = 32;
+const SHAPE_STRIDE: u64 = 44;
+const TEXT_STRIDE: u64 = 32;
 
 /// Per-frame scene inputs.
 pub struct SceneState<'a> {
@@ -47,6 +57,8 @@ pub struct SceneState<'a> {
     pub reduced_transparency: bool,
     /// DPI scale (physical pixels per logical pixel), for example 2.0 on the Surface Pro 6.
     pub scale: f32,
+    /// UI overlay for this frame (Home screen, dock, app drawer). None = glass only.
+    pub frame: Option<&'a Frame>,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +116,60 @@ pub struct Renderer {
     width: u32,
     height: u32,
     srgb_target: bool,
+    // M3 UI overlay resources (rounded shapes + glyph atlas text).
+    ui_uniform: Buffer,
+    ui_bind_group: BindGroup,
+    atlas_texture: Texture,
+    atlas_bind_group: BindGroup,
+    shape_pipeline: RenderPipeline,
+    text_pipeline: RenderPipeline,
+    shape_buffer: Option<Buffer>,
+    shape_capacity: u64,
+    text_buffer: Option<Buffer>,
+    text_capacity: u64,
+    font: Option<FontFace>,
+    glyph_map: HashMap<(char, u32), GlyphSlot>,
+    atlas_pen_x: u32,
+    atlas_pen_y: u32,
+    atlas_row_h: u32,
+}
+
+#[derive(Clone, Copy)]
+struct GlyphSlot {
+    x0: i32,
+    y0: i32,
+    w: u32,
+    h: u32,
+    advance: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+}
+
+const SHAPE_ATTRS: [VertexAttribute; 5] = [
+    VertexAttribute { format: VertexFormat::Float32x2, offset: 0, shader_location: 0 },
+    VertexAttribute { format: VertexFormat::Float32x2, offset: 8, shader_location: 1 },
+    VertexAttribute { format: VertexFormat::Float32x2, offset: 16, shader_location: 2 },
+    VertexAttribute { format: VertexFormat::Float32, offset: 24, shader_location: 3 },
+    VertexAttribute { format: VertexFormat::Float32x4, offset: 28, shader_location: 4 },
+];
+
+const TEXT_ATTRS: [VertexAttribute; 3] = [
+    VertexAttribute { format: VertexFormat::Float32x2, offset: 0, shader_location: 0 },
+    VertexAttribute { format: VertexFormat::Float32x2, offset: 8, shader_location: 1 },
+    VertexAttribute { format: VertexFormat::Float32x4, offset: 16, shader_location: 2 },
+];
+
+#[derive(Default)]
+struct ByteWriter {
+    bytes: Vec<u8>,
+}
+
+impl ByteWriter {
+    fn f(&mut self, value: f32) {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
 }
 
 impl Renderer {
@@ -228,6 +294,171 @@ impl Renderer {
             }],
         });
 
+        // ---- M3 UI overlay resources (rounded shapes + text atlas) ----
+        let ui_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("AURA ui layout"),
+            entries: &[BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::VERTEX,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let ui_uniform = device.create_buffer(&BufferDescriptor {
+            label: Some("AURA ui screen"),
+            size: 16,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let ui_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("AURA ui screen group"),
+            layout: &ui_layout,
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::Buffer(BufferBinding {
+                    buffer: &ui_uniform,
+                    offset: 0,
+                    size: None,
+                }),
+            }],
+        });
+        let atlas_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("AURA atlas layout"),
+            entries: &[
+                BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: TextureSampleType::Float { filterable: true },
+                        view_dimension: TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let atlas_texture = device.create_texture(&TextureDescriptor {
+            label: Some("AURA glyph atlas"),
+            size: Extent3d {
+                width: ATLAS_SIZE,
+                height: ATLAS_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::R8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let atlas_view = atlas_texture.create_view(&TextureViewDescriptor::default());
+        let atlas_sampler = device.create_sampler(&SamplerDescriptor {
+            label: Some("AURA atlas sampler"),
+            address_mode_u: AddressMode::ClampToEdge,
+            address_mode_v: AddressMode::ClampToEdge,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("AURA atlas group"),
+            layout: &atlas_layout,
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::TextureView(&atlas_view),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::Sampler(&atlas_sampler),
+                },
+            ],
+        });
+        let ui_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("AURA ui shader"),
+            source: ShaderSource::Wgsl(std::borrow::Cow::Borrowed(UI_SHADER)),
+        });
+        let shape_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("AURA shape layout"),
+            bind_group_layouts: &[Some(&ui_layout)],
+            immediate_size: 0,
+        });
+        let shape_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("AURA shape pipeline"),
+            layout: Some(&shape_layout),
+            vertex: VertexState {
+                module: &ui_shader,
+                entry_point: Some("vs_shape"),
+                compilation_options: Default::default(),
+                buffers: &[Some(VertexBufferLayout {
+                    array_stride: SHAPE_STRIDE,
+                    step_mode: VertexStepMode::Vertex,
+                    attributes: &SHAPE_ATTRS,
+                })],
+            },
+            primitive: PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: MultisampleState::default(),
+            fragment: Some(FragmentState {
+                module: &ui_shader,
+                entry_point: Some("fs_shape"),
+                compilation_options: Default::default(),
+                targets: &[Some(ColorTargetState {
+                    format: config.format,
+                    blend: Some(BlendState::ALPHA_BLENDING),
+                    write_mask: ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let text_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("AURA text layout"),
+            bind_group_layouts: &[Some(&ui_layout), Some(&atlas_layout)],
+            immediate_size: 0,
+        });
+        let text_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("AURA text pipeline"),
+            layout: Some(&text_layout),
+            vertex: VertexState {
+                module: &ui_shader,
+                entry_point: Some("vs_text"),
+                compilation_options: Default::default(),
+                buffers: &[Some(VertexBufferLayout {
+                    array_stride: TEXT_STRIDE,
+                    step_mode: VertexStepMode::Vertex,
+                    attributes: &TEXT_ATTRS,
+                })],
+            },
+            primitive: PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: MultisampleState::default(),
+            fragment: Some(FragmentState {
+                module: &ui_shader,
+                entry_point: Some("fs_text"),
+                compilation_options: Default::default(),
+                targets: &[Some(ColorTargetState {
+                    format: config.format,
+                    blend: Some(BlendState::ALPHA_BLENDING),
+                    write_mask: ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let font = FontFace::load_system();
+
         let srgb_target = matches!(
             config.format,
             TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb
@@ -253,6 +484,21 @@ impl Renderer {
             width,
             height,
             srgb_target,
+            ui_uniform,
+            ui_bind_group,
+            atlas_texture,
+            atlas_bind_group,
+            shape_pipeline,
+            text_pipeline,
+            shape_buffer: None,
+            shape_capacity: 0,
+            text_buffer: None,
+            text_capacity: 0,
+            font,
+            glyph_map: HashMap::new(),
+            atlas_pen_x: 0,
+            atlas_pen_y: 0,
+            atlas_row_h: 0,
         })
     }
 
@@ -283,6 +529,40 @@ impl Renderer {
             bytes[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
         }
         self.queue.write_buffer(&self.uniform, 0, &bytes);
+
+        // UI overlay vertex data (rounded shapes + text glyphs).
+        let mut shape_bytes = ByteWriter::default();
+        let mut text_bytes = ByteWriter::default();
+        if let Some(frame) = scene.frame {
+            build_shape_vertices(frame, scene.scale, self.srgb_target, &mut shape_bytes);
+            self.build_text_vertices(frame, scene.scale, self.srgb_target, &mut text_bytes);
+        }
+        let shape_count = (shape_bytes.bytes.len() as u64 / SHAPE_STRIDE) as u32;
+        let text_count = (text_bytes.bytes.len() as u64 / TEXT_STRIDE) as u32;
+        let screen = [self.width as f32, self.height as f32, 0.0f32, 0.0f32];
+        let mut screen_bytes = [0u8; 16];
+        for (i, value) in screen.iter().enumerate() {
+            screen_bytes[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        self.queue.write_buffer(&self.ui_uniform, 0, &screen_bytes);
+        if shape_count > 0 {
+            Self::upload_vertices(
+                &self.device,
+                &self.queue,
+                &mut self.shape_buffer,
+                &mut self.shape_capacity,
+                &shape_bytes.bytes,
+            );
+        }
+        if text_count > 0 {
+            Self::upload_vertices(
+                &self.device,
+                &self.queue,
+                &mut self.text_buffer,
+                &mut self.text_capacity,
+                &text_bytes.bytes,
+            );
+        }
 
         let frame = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(texture) | CurrentSurfaceTexture::Suboptimal(texture) => {
@@ -325,10 +605,238 @@ impl Renderer {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..3, 0..1);
+
+            if shape_count > 0 {
+                if let Some(buffer) = self.shape_buffer.as_ref() {
+                    pass.set_pipeline(&self.shape_pipeline);
+                    pass.set_bind_group(0, &self.ui_bind_group, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..shape_count, 0..1);
+                }
+            }
+            if text_count > 0 {
+                if let Some(buffer) = self.text_buffer.as_ref() {
+                    pass.set_pipeline(&self.text_pipeline);
+                    pass.set_bind_group(0, &self.ui_bind_group, &[]);
+                    pass.set_bind_group(1, &self.atlas_bind_group, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..text_count, 0..1);
+                }
+            }
         }
         self.queue.submit(Some(encoder.finish()));
         self.queue.present(frame);
         Ok(true)
+    }
+}
+
+impl Renderer {
+    fn upload_vertices(
+        device: &Device,
+        queue: &Queue,
+        buffer: &mut Option<Buffer>,
+        capacity: &mut u64,
+        bytes: &[u8],
+    ) {
+        if bytes.is_empty() {
+            return;
+        }
+        let needed = bytes.len() as u64;
+        if buffer.is_none() || *capacity < needed {
+            let cap = needed.next_power_of_two().max(4096);
+            *buffer = Some(device.create_buffer(&BufferDescriptor {
+                label: Some("AURA ui vertices"),
+                size: cap,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            *capacity = cap;
+        }
+        if let Some(buf) = buffer.as_ref() {
+            queue.write_buffer(buf, 0, bytes);
+        }
+    }
+
+    fn build_text_vertices(&mut self, frame: &Frame, scale: f32, srgb: bool, w: &mut ByteWriter) {
+        for item in &frame.texts {
+            if item.text.is_empty() {
+                continue;
+            }
+            let px_size = (item.size * scale).round().max(8.0);
+            let (ascent, width) = {
+                let Some(font) = self.font.as_ref() else {
+                    return;
+                };
+                (font.ascent(px_size), font.measure(&item.text, px_size))
+            };
+            let mut pen_x = match item.align {
+                TextAlign::Left => item.x * scale,
+                TextAlign::Center => item.x * scale - width * 0.5,
+            };
+            let baseline = item.y * scale + ascent;
+            let color = color_for_target(item.color, srgb);
+            let alpha = item.color.a as f32 / 255.0;
+            let chars: Vec<char> = item.text.chars().collect();
+            for ch in chars {
+                let Some(slot) = self.glyph(ch, px_size as u32) else {
+                    break;
+                };
+                if slot.w > 0 && slot.h > 0 {
+                    let gx0 = pen_x + slot.x0 as f32;
+                    let gy0 = baseline - slot.y0 as f32 - slot.h as f32;
+                    let gx1 = gx0 + slot.w as f32;
+                    let gy1 = gy0 + slot.h as f32;
+                    push_text_quad(w, gx0, gy0, gx1, gy1, slot.u0, slot.v0, slot.u1, slot.v1, color, alpha);
+                }
+                pen_x += slot.advance;
+            }
+        }
+    }
+
+    fn glyph(&mut self, ch: char, px: u32) -> Option<GlyphSlot> {
+        if let Some(slot) = self.glyph_map.get(&(ch, px)) {
+            return Some(*slot);
+        }
+        let raster = {
+            let font = self.font.as_ref()?;
+            font.rasterize(ch, px as f32)
+        };
+        let advance = raster.advance;
+        if raster.width == 0 || raster.height == 0 {
+            let slot = GlyphSlot {
+                x0: raster.xmin,
+                y0: raster.ymin,
+                w: 0,
+                h: 0,
+                advance,
+                u0: 0.0,
+                v0: 0.0,
+                u1: 0.0,
+                v1: 0.0,
+            };
+            self.glyph_map.insert((ch, px), slot);
+            return Some(slot);
+        }
+        let w = raster.width;
+        let h = raster.height;
+        if self.atlas_pen_x + w + 1 > ATLAS_SIZE {
+            self.atlas_pen_x = 0;
+            self.atlas_pen_y += self.atlas_row_h + 1;
+            self.atlas_row_h = 0;
+        }
+        if self.atlas_pen_y + h + 1 > ATLAS_SIZE {
+            // Atlas is full: start again from an empty map. Reset the UV slots.
+            self.glyph_map.clear();
+            self.atlas_pen_x = 0;
+            self.atlas_pen_y = 0;
+            self.atlas_row_h = 0;
+        }
+        let ax = self.atlas_pen_x;
+        let ay = self.atlas_pen_y;
+        self.queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &self.atlas_texture,
+                mip_level: 0,
+                origin: Origin3d { x: ax, y: ay, z: 0 },
+                aspect: TextureAspect::All,
+            },
+            &raster.coverage,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w),
+                rows_per_image: Some(h),
+            },
+            Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.atlas_pen_x += w + 1;
+        self.atlas_row_h = self.atlas_row_h.max(h);
+        let size = ATLAS_SIZE as f32;
+        let slot = GlyphSlot {
+            x0: raster.xmin,
+            y0: raster.ymin,
+            w,
+            h,
+            advance,
+            u0: ax as f32 / size,
+            v0: ay as f32 / size,
+            u1: (ax + w) as f32 / size,
+            v1: (ay + h) as f32 / size,
+        };
+        self.glyph_map.insert((ch, px), slot);
+        Some(slot)
+    }
+}
+
+fn build_shape_vertices(frame: &Frame, scale: f32, srgb: bool, w: &mut ByteWriter) {
+    for shape in &frame.shapes {
+        let x0 = shape.x * scale;
+        let y0 = shape.y * scale;
+        let sw = (shape.w * scale).max(0.0);
+        let sh = (shape.h * scale).max(0.0);
+        let x1 = x0 + sw;
+        let y1 = y0 + sh;
+        let radius = (shape.radius * scale).min(sw * 0.5).min(sh * 0.5).max(0.0);
+        let c = color_for_target(shape.color, srgb);
+        let a = shape.color.a as f32 / 255.0;
+        let corners = [
+            (x0, y0, 0.0f32, 0.0f32),
+            (x1, y0, 1.0, 0.0),
+            (x0, y1, 0.0, 1.0),
+            (x0, y1, 0.0, 1.0),
+            (x1, y0, 1.0, 0.0),
+            (x1, y1, 1.0, 1.0),
+        ];
+        for (px, py, lu, lv) in corners {
+            w.f(px);
+            w.f(py);
+            w.f(lu);
+            w.f(lv);
+            w.f(sw);
+            w.f(sh);
+            w.f(radius);
+            w.f(c[0]);
+            w.f(c[1]);
+            w.f(c[2]);
+            w.f(a);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_text_quad(
+    w: &mut ByteWriter,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    color: [f32; 3],
+    alpha: f32,
+) {
+    let verts = [
+        (x0, y0, u0, v0),
+        (x1, y0, u1, v0),
+        (x0, y1, u0, v1),
+        (x0, y1, u0, v1),
+        (x1, y0, u1, v0),
+        (x1, y1, u1, v1),
+    ];
+    for (px, py, u, v) in verts {
+        w.f(px);
+        w.f(py);
+        w.f(u);
+        w.f(v);
+        w.f(color[0]);
+        w.f(color[1]);
+        w.f(color[2]);
+        w.f(alpha);
     }
 }
 
@@ -444,6 +952,7 @@ mod tests {
             reveal: 0.5,
             reduced_transparency: reduced,
             scale: 2.0,
+            frame: None,
         }
     }
 

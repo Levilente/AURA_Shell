@@ -22,3 +22,4 @@ windows = "0.62"
 wgpu = { version = "31.0.1", features = ["wgsl", "dx12"] }
 raw-window-handle = "0.6"
 pollster = "1.0"
+fontdue = "0.9"

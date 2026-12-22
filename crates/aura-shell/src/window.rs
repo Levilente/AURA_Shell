@@ -14,13 +14,18 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use aura_ui::animation::{Easing, Tween};
+use aura_ui::home::{self, AppEntry, HitKind, HomeState};
 use aura_ui::profile::PerformanceProfile;
 use aura_ui::renderer::{Renderer, RendererInfo, SceneState};
 use aura_ui::theme::Theme;
+use aura_ui::ui::Frame;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
-    COLORREF, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM, WIN32_ERROR,
+    COLORREF, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM,
+    WIN32_ERROR,
 };
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect,
     SetBkMode, SetTextColor, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, HBRUSH, HDC, HGDIOBJ,
@@ -32,8 +37,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
     GetSystemMetrics, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassExW, SetTimer,
     ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, IDC_ARROW, MSG, SM_CXSCREEN,
-    SM_CYSCREEN, SW_SHOW, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_KEYDOWN, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_POPUP, WS_VISIBLE,
+    SM_CYSCREEN, SW_SHOW, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_POPUP,
+    WS_VISIBLE,
 };
 
 const CLASS_NAME: &str = "AuraShellHostClass";
@@ -43,6 +49,7 @@ const TIMER_ANIMATION: usize = 2;
 const ANIMATION_FRAME_MS: u32 = 16;
 const REVEAL_SECONDS: f32 = 0.45;
 const VK_ESCAPE: usize = 0x1B;
+const VK_TAB: usize = 0x09;
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
 
 // COLORREF is 0x00BBGGRR.
@@ -57,12 +64,42 @@ static EXIT_ON_ESCAPE: AtomicBool = AtomicBool::new(true);
 /// GPU state lives on the UI thread only (created and used inside the message loop).
 static GPU: OnceLock<Mutex<Option<GpuState>>> = OnceLock::new();
 
+/// M3 UI state: app list, app drawer, search query, hit areas (logical px).
+static UI: OnceLock<Mutex<UiState>> = OnceLock::new();
+
+struct UiState {
+    apps: Vec<AppEntry>,
+    drawer_open: bool,
+    query: String,
+    hits: Vec<aura_ui::home::HitArea>,
+}
+
+fn ui_cell() -> &'static Mutex<UiState> {
+    UI.get_or_init(|| {
+        Mutex::new(UiState {
+            apps: Vec::new(),
+            drawer_open: false,
+            query: String::new(),
+            hits: Vec::new(),
+        })
+    })
+}
+
+/// Set the app list for the Home grid and App Drawer. Called before `create`.
+pub fn set_apps(apps: Vec<AppEntry>) {
+    if let Ok(mut ui) = ui_cell().lock() {
+        ui.apps = apps;
+    }
+}
+
 struct GpuState {
     renderer: Renderer,
     theme: Theme,
     profile: PerformanceProfile,
     reduced_transparency: bool,
     scale: f32,
+    width: u32,
+    height: u32,
     reveal: Tween,
     started: Instant,
 }
@@ -192,6 +229,8 @@ pub fn enable_gpu(
                         profile,
                         reduced_transparency,
                         scale,
+                        width,
+                        height,
                         reveal,
                         started: Instant::now(),
                     });
@@ -242,7 +281,66 @@ pub fn run_message_loop(hwnd: HWND, smoke_test_seconds: Option<u64>) -> i32 {
     }
 }
 
+fn system_strings() -> (String, String, String) {
+    unsafe {
+        let st: SYSTEMTIME = GetLocalTime();
+        let clock = format!("{:02}:{:02}", st.wHour, st.wMinute);
+        const DAYS: [&str; 7] = [
+            "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+        ];
+        const MONTHS: [&str; 12] = [
+            "January", "February", "March", "April", "May", "June", "July", "August",
+            "September", "October", "November", "December",
+        ];
+        let day = DAYS.get(st.wDayOfWeek as usize).copied().unwrap_or("");
+        let month = MONTHS
+            .get(st.wMonth.saturating_sub(1) as usize)
+            .copied()
+            .unwrap_or("");
+        let date = format!("{day}, {} {month}", st.wDay);
+        let mut ps = SYSTEM_POWER_STATUS::default();
+        let battery = if GetSystemPowerStatus(&mut ps).is_ok() {
+            if ps.BatteryLifePercent == 255 {
+                "Unknown".to_string()
+            } else if ps.ACLineStatus == 1 {
+                format!("{}% (AC)", ps.BatteryLifePercent)
+            } else {
+                format!("{}%", ps.BatteryLifePercent)
+            }
+        } else {
+            "Unknown".to_string()
+        };
+        (clock, date, battery)
+    }
+}
+
+/// Build the Home frame from the current UI state and store its hit areas.
+fn build_frame(state: &GpuState) -> Frame {
+    let (clock, date, battery) = system_strings();
+    let scale = state.scale.max(0.5);
+    let logical_w = state.width as f32 / scale;
+    let logical_h = state.height as f32 / scale;
+    let mut frame = Frame::default();
+    if let Ok(mut ui) = ui_cell().lock() {
+        let hits = {
+            let home_state = HomeState {
+                theme: &state.theme,
+                apps: &ui.apps,
+                drawer_open: ui.drawer_open,
+                query: &ui.query,
+                clock: &clock,
+                date: &date,
+                battery: &battery,
+            };
+            home::build(&mut frame, &home_state, logical_w, logical_h)
+        };
+        ui.hits = hits;
+    }
+    frame
+}
+
 fn render_locked(state: &mut GpuState) -> bool {
+    let frame = build_frame(state);
     let scene = SceneState {
         theme: &state.theme,
         profile: state.profile,
@@ -250,6 +348,7 @@ fn render_locked(state: &mut GpuState) -> bool {
         reveal: state.reveal.value(),
         reduced_transparency: state.reduced_transparency,
         scale: state.scale,
+        frame: Some(&frame),
     };
     match state.renderer.render(&scene) {
         Ok(_) => true,
@@ -309,6 +408,7 @@ pub fn run_benchmark(seconds: u64) -> Option<BenchStats> {
         let Some(state) = guard.as_mut() else {
             return None;
         };
+        let frame = build_frame(state);
         let scene = SceneState {
             theme: &state.theme,
             profile: state.profile,
@@ -316,6 +416,7 @@ pub fn run_benchmark(seconds: u64) -> Option<BenchStats> {
             reveal: 1.0,
             reduced_transparency: state.reduced_transparency,
             scale: state.scale,
+            frame: Some(&frame),
         };
         let presented = match state.renderer.render(&scene) {
             Ok(presented) => presented,
@@ -374,13 +475,40 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_KEYDOWN => {
-            if wparam.0 == VK_ESCAPE && EXIT_ON_ESCAPE.load(Ordering::Relaxed) {
-                tracing::info!(target: "window", "Esc pressed; closing host window");
-                let _ = DestroyWindow(hwnd);
+            if wparam.0 == VK_ESCAPE {
+                if close_drawer_if_open() {
+                    render_now();
+                    LRESULT(0)
+                } else if EXIT_ON_ESCAPE.load(Ordering::Relaxed) {
+                    tracing::info!(target: "window", "Esc pressed; closing host window");
+                    let _ = DestroyWindow(hwnd);
+                    LRESULT(0)
+                } else {
+                    DefWindowProcW(hwnd, msg, wparam, lparam)
+                }
+            } else if wparam.0 == VK_TAB {
+                if toggle_drawer() {
+                    render_now();
+                }
                 LRESULT(0)
             } else {
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
+        }
+        WM_CHAR => {
+            if edit_query(wparam.0 as u32) {
+                render_now();
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            let px = (lparam.0 & 0xFFFF) as u16 as i16 as f32;
+            let py = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
+            let scale = current_scale(hwnd).max(0.5);
+            if handle_click(px / scale, py / scale) {
+                render_now();
+            }
+            LRESULT(0)
         }
         WM_TIMER => {
             if wparam.0 == TIMER_SMOKE_TEST {
@@ -399,6 +527,8 @@ unsafe extern "system" fn wnd_proc(
             if width > 0 && height > 0 {
                 if let Ok(mut guard) = gpu_cell().lock() {
                     if let Some(state) = guard.as_mut() {
+                        state.width = width;
+                        state.height = height;
                         state.renderer.resize(width, height);
                         let _ = render_locked(state);
                     }
@@ -421,6 +551,130 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+fn current_scale(hwnd: HWND) -> f32 {
+    if let Ok(guard) = gpu_cell().lock() {
+        if let Some(state) = guard.as_ref() {
+            return state.scale;
+        }
+    }
+    unsafe {
+        let dpi = GetDpiForWindow(hwnd);
+        if dpi == 0 {
+            1.0
+        } else {
+            dpi as f32 / 96.0
+        }
+    }
+}
+
+fn toggle_drawer() -> bool {
+    if let Ok(mut ui) = ui_cell().lock() {
+        ui.drawer_open = !ui.drawer_open;
+        if !ui.drawer_open {
+            ui.query.clear();
+        }
+        tracing::info!(target: "home", drawer_open = ui.drawer_open, "app drawer toggled");
+        return true;
+    }
+    false
+}
+
+fn close_drawer_if_open() -> bool {
+    if let Ok(mut ui) = ui_cell().lock() {
+        if ui.drawer_open {
+            ui.drawer_open = false;
+            ui.query.clear();
+            tracing::info!(target: "home", "app drawer closed");
+            return true;
+        }
+    }
+    false
+}
+
+fn edit_query(ch: u32) -> bool {
+    if let Ok(mut ui) = ui_cell().lock() {
+        if !ui.drawer_open {
+            return false;
+        }
+        match ch {
+            8 => {
+                ui.query.pop();
+                true
+            }
+            32..=126 => {
+                if ui.query.chars().count() < 24 {
+                    if let Some(c) = char::from_u32(ch) {
+                        ui.query.push(c);
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    } else {
+        false
+    }
+}
+
+fn log_app_click(apps: &[AppEntry], index: usize) {
+    if let Some(app) = apps.get(index) {
+        tracing::info!(
+            target: "home",
+            app = %app.name,
+            "app tile tapped; launch arrives in M5"
+        );
+    }
+}
+
+/// Handle a tap/click in logical pixel coordinates. Returns true when the UI
+/// state changed and the frame must be redrawn.
+fn handle_click(x: f32, y: f32) -> bool {
+    let Ok(mut ui) = ui_cell().lock() else {
+        return false;
+    };
+    let mut clicked: Option<HitKind> = None;
+    for hit in ui.hits.iter().rev() {
+        if hit.contains(x, y) {
+            clicked = Some(hit.kind);
+            break;
+        }
+    }
+    if ui.drawer_open {
+        match clicked {
+            Some(HitKind::ToggleDrawer) => {
+                ui.drawer_open = false;
+                ui.query.clear();
+                tracing::info!(target: "home", "app drawer closed");
+                true
+            }
+            Some(HitKind::App(index)) => {
+                log_app_click(&ui.apps, index);
+                false
+            }
+            Some(HitKind::DrawerPanel) | Some(HitKind::SearchBox) => false,
+            None => {
+                ui.drawer_open = false;
+                ui.query.clear();
+                tracing::info!(target: "home", "app drawer closed by outside tap");
+                true
+            }
+        }
+    } else {
+        match clicked {
+            Some(HitKind::ToggleDrawer) => {
+                ui.drawer_open = true;
+                tracing::info!(target: "home", "app drawer opened");
+                true
+            }
+            Some(HitKind::App(index)) => {
+                log_app_click(&ui.apps, index);
+                false
+            }
+            _ => false,
+        }
     }
 }
 

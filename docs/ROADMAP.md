@@ -6,8 +6,8 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 |---|---|---|
 | M0 | Feasibility audit, prototypes, docs | In progress |
 | M1 | Rust shell host, config, logging, Standard Shell startup | In progress (dev build green; Surface check open) |
-| M2 | Visual engine, materials, animation, DPI, profiles | In progress (dev build green; Surface visual check and benchmark open) |
-| M3 | Home, app grid, dock, app drawer | Not started |
+| M2 | Visual engine, materials, animation, DPI, profiles | In progress (dev build green; Surface visual check passed 2026-12-22; Surface `--bench 5` and exit review open) |
+| M3 | Home, app grid, dock, app drawer | In progress (text, Home, app grid, dock, app drawer, search filter; app pages, favorites/folders, real icons and launch open) |
 | M4 | Gesture engine | Not started |
 | M5 | App discovery, launch, HWND tracker, previews | Not started |
 | M5A | Immersive app presentation and Android-style navigation (pill, edge Back, arbitration) | Not started |
@@ -29,7 +29,7 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [ ] Shell replacement tests in a test account (backup/restore scripts ready; self-test passed on dev PC; device test open)
 - [ ] UI framework benchmark on both machines (framework chosen: custom wgpu renderer; dev PC measured: 129.4 fps at 1080p Balanced; Surface run open)
 - [x] Masterplan revision: M5A navigation and presentation layer added to docs
-- [ ] M0 exit review (see docs/M0_EXIT.md for the open device items)
+- [ ] M0 exit review (see docs/M0_EXIT.md for the open device items: touch/pen/rotation, test-account shell restore, Surface benchmark)
 
 ## M2 checklist
 
@@ -41,8 +41,27 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [x] Accessibility foundations (contrast checks, reduced-transparency option in config)
 - [x] Performance profiles (High, Balanced, BatterySaver budgets; selectable in config v2)
 - [x] Dev PC check: build, 28 tests, GPU smoke test, render benchmark (129.4 fps, 1920x1080, Intel UHD)
-- [ ] Surface Pro 6 check: visual check, DPI 2.0 layout, `--bench 5` numbers
+- [x] Surface Pro 6 visual check: user report 2026-12-22: "it looks good on the sp6" (wallpaper, glass panel reveal, dock)
+- [ ] Surface Pro 6 check: DPI 2.0 layout numbers from the log, `--bench 5` numbers
 - [ ] M2 exit review
+
+## M3 checklist
+
+- [x] Text rendering (Segoe UI via fontdue, glyph atlas, wgpu text pipeline; shapes pipeline for rounded UI)
+- [x] Home screen: clock and date (local time), battery status (real power API), app grid, page dots
+- [x] App grid with real app names from Start Menu shortcuts (128 shortcuts on the dev PC); monogram tiles
+- [x] Dock with app tiles inside the soft-acrylic dock
+- [x] App drawer: `All apps` button or Tab opens it; tap outside or Esc closes it
+- [x] Search filter: typing in the drawer filters apps by name (case-insensitive); Backspace edits
+- [x] Tap/keyboard input on the host window (WM_LBUTTONDOWN, WM_KEYDOWN, WM_CHAR), rendered on demand
+- [x] Tests: 35 workspace tests (9 config, 24 ui incl. home layout/filter, 2 shell app listing)
+- [x] Dev PC check: release GPU smoke test exit 0; `--bench 3` with Home UI: 124.2 fps, avg 8.04 ms, p95 16.59 ms
+- [ ] App grid pages (swipe or button to change page; for now page 1 shows the first 12 apps in landscape)
+- [ ] Favorites and folders (config storage, add/remove, folder open)
+- [ ] Real app icons and naming cleanup (M5 discovery gives icons and launch)
+- [ ] App launch from a tile (M5)
+- [ ] Surface Pro 6 check: Home screen look, drawer open/close, search with Type Cover and touch keyboard
+- [ ] M3 exit review
 
 ## M1 checklist
 

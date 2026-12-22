@@ -47,6 +47,14 @@ Do not do this on the main account.
    - Run `aura-shell.exe --smoke-test 4`, or `aura-shell.exe` and press Esc.
    - Expect: dark wallpaper with two soft glows, a frosted glass panel that slides and fades in (about 0.45 s) with a blurred backdrop and soft shadow, a soft-acrylic dock near the bottom, crisp edges. No GDI fallback text.
    - Send the `gpu renderer ready` log line from `%LOCALAPPDATA%\AURA\logs\aura-shell.log` (adapter, format, size, scale).
+   - Result 2026-12-22: user report: "it looks good on the sp6".
+5. M3 Home screen check:
+   - Copy the new `bin\aura-shell.exe` to a local folder and run `aura-shell.exe`.
+   - Expect: clock and date at top left, battery pill at top right, app tiles with letters in a 4-column grid, page dots, a dock with 4 tiles near the bottom. Text must be sharp, not clipped or upside down.
+   - Tap or click `All apps` (or press Tab): the app drawer panel opens with a search box and a grid of apps.
+   - Type a few letters (for example `not`): the grid shows only matching apps. Backspace removes a letter.
+   - Tap outside the panel or press Esc: the drawer closes. Esc again closes the host window.
+   - Send the `start menu apps found` count and the `app tile tapped` log line if a tile is tapped, plus any layout problems you see.
 
 ## Required matrix (full product)
 

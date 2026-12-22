@@ -32,7 +32,7 @@ aura-shell.exe
 | `aura-platform` | thin safe wrappers over Win32 and WinRT | M1 |
 | `aura-windows` | HWND tracker, focus, layout | M5 |
 | `aura-config` | versioned config + migration | M1 |
-| `aura-ui` | design system, renderer, animation | M2 |
+| `aura-ui` | design system, renderer, animation, text, Home layout | M2 / M3 |
 | `aura-input` | gesture engine, arbitration, edge Back | M4 / M5A |
 | `aura-present` | launch presentation and per-app profiles | M5A |
 | `aura-files` | file manager core | M9 |
@@ -75,7 +75,16 @@ Reasons:
 - Measured on the dev PC (Intel UHD Graphics, DX12, 1920x1080, Balanced): 129.4 fps, avg 7.73 ms, p95 15.19 ms with two glass layers and 8 blur taps.
 - Cost: text layout, real controls and accessibility controls must be built in `aura-ui` in later milestones. Contrast checks and the reduced-transparency switch are in place now.
 
-Still to check: Surface Pro 6 benchmark and visual check (`aura-shell.exe --bench 5`).
+Surface visual check passed (user report 2026-12-22). Still to check: Surface Pro 6 benchmark (`aura-shell.exe --bench 5`).
+
+## UI layer (M3)
+
+- `aura-ui::ui`: draw list of rounded shapes and text items in logical pixels.
+- `aura-ui::text`: Segoe UI loading (`C:/Windows/Fonts/segoeui.ttf`, fallback Arial) and glyph rasterization with `fontdue`.
+- `aura-ui::renderer`: second render stage in the same pass. `ui.wgsl` draws rounded shapes (SDF corners, alpha blend) and text quads from an R8 glyph atlas (1024x1024, shelf packed, uploaded per glyph).
+- `aura-ui::home`: pure layout function. Inputs: theme, apps, drawer state, query, clock, date, battery. Output: shapes, text and hit areas.
+- `aura-shell::apps`: app list for M3 = names of Start Menu `.lnk` shortcuts (all users and per user), noise filtered. Icons, launch and UWP/MSIX discovery belong to M5.
+- Input in `aura-shell::window`: tap/click hit test in logical pixels, Tab toggles the drawer, Esc closes the drawer or the host window, typed characters filter the app list. Frames render on demand, no idle loop.
 
 ## Open decisions (need Surface data)
 

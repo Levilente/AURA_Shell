@@ -116,6 +116,11 @@ pub fn run_host(options: LaunchOptions) -> Result<u8, Box<dyn std::error::Error>
     }
     window::set_paint_lines(lines);
 
+    // M3: real Start Menu app names for the Home grid and App Drawer.
+    let apps = crate::apps::discover();
+    tracing::info!(target: "apps", count = apps.len(), "start menu apps found");
+    window::set_apps(apps);
+
     let host = window::create()?;
 
     let vsync = options.bench_seconds.is_none();

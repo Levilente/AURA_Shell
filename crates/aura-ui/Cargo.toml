@@ -2,9 +2,10 @@
 name = "aura-ui"
 version.workspace = true
 edition.workspace = true
-description = "AURA design system: themes, glass materials, animation, performance profiles, wgpu renderer"
+description = "AURA design system: themes, glass materials, animation, performance profiles, wgpu renderer, Home UI"
 
 [dependencies]
+fontdue = { workspace = true }
 pollster = { workspace = true }
 raw-window-handle = { workspace = true }
 wgpu = { workspace = true }
