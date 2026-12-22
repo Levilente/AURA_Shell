@@ -1,6 +1,6 @@
 # Type Cover Detection
 
-Status: plan and research. No Surface Pro 6 data yet.
+Status: plan and research. Partial Surface Pro 6 data captured (touch metrics and posture). Device ID lists pending.
 
 ## What Windows does, and what it does not do
 
@@ -32,6 +32,18 @@ Detect the cover as a device, not as "any keyboard":
 - Tablet preferred, Desktop preferred, Manual only.
 - Optional: switch only when idle, ask first, delay in seconds, skip during full screen or presentation.
 - Manual override lasts until the next hardware change or until sign-in (user choice).
+
+## Surface Pro 6 data so far
+
+Measured on the Surface Pro 6 (Windows 11, build 10.0.26300.9974) with `aura-probe touch`:
+
+- Type Cover attached: `SM_CONVERTIBLESLATEMODE = 1` (laptop).
+- Type Cover detached: `SM_CONVERTIBLESLATEMODE = 0` (slate / tablet).
+- `SM_DIGITIZER` stayed `0xc5` in both states. Touch and pen do not change with the cover.
+
+So on this device `SM_CONVERTIBLESLATEMODE` does follow the Type Cover. It is a useful second signal. The device presence check stays the primary signal, because it names the exact Type Cover device and ignores other keyboards.
+
+Still missing: the HID and USB device lists with the cover attached and detached. Without them there is no device signature yet.
 
 ## Open questions for the Surface test
 

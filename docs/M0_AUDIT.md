@@ -48,10 +48,39 @@ Not started. It needs a GPU and a screen. The Surface Pro 6 with Intel UHD 620 i
 
 Conclusion: `EnumWindows` + `SetWinEventHook` is enough to find and track real application windows. The tracker needs two layers before M5: a window filter and an event debounce.
 
+## Surface Pro 6 probe results (partial)
+
+From the first `aura-probe touch` runs on the Surface Pro 6 (Windows 11, build 10.0.26300.9974):
+
+| Metric | Type Cover attached | Type Cover detached |
+|---|---|---|
+| `SM_DIGITIZER` | `0xc5` | `0xc5` |
+| integrated touch | true | true |
+| integrated pen | true | true |
+| multi input | true | true |
+| ready | true | true |
+| `SM_MAXIMUMTOUCHES` | 10 | 10 |
+| `SM_TABLETPC` | 1 | 1 |
+| `SM_CONVERTIBLESLATEMODE` | 1 (laptop) | 0 (slate / tablet) |
+| `SM_REMOTESESSION` | 0 | 0 |
+
+What this shows:
+
+- Touch and pen hardware is present and reported as ready.
+- The digitizer metrics do not change when the Type Cover attaches or detaches.
+- `SM_CONVERTIBLESLATEMODE` does change with the Type Cover on this device: 1 with the cover attached, 0 after detach. The firmware reports the posture.
+- The PnP presence check stays the primary Type Cover signal. `SM_CONVERTIBLESLATEMODE` can be a second check.
+
+Still open:
+
+- The HID and USB device lists (attached, detached, attached again) are not on the NAS yet. The files are in `C:\Users\levil\Downloads` on the Surface. The Type Cover device signature needs these lists.
+- Real touch, pen, and rotation tests are not done yet.
+
 ## Next M0 tasks
 
 1. Write `ARCHITECTURE.md` (done in this pass).
-2. On the Surface: capture HID device lists with the Type Cover attached and detached.
-3. On the Surface: test AUMID launch, file dialogs, and toast notifications without Explorer.
-4. Benchmark candidate UI frameworks on both PCs.
-5. Test the shell switch and restore script in a test user account.
+2. On the Surface: copy the `sp6_*.txt` files to the NAS. Diff the HID and USB lists to find the Type Cover signature.
+3. On the Surface: test real touch, pen, rotation, and sleep/resume.
+4. On the Surface: test AUMID launch, file dialogs, and toast notifications without Explorer.
+5. Benchmark candidate UI frameworks on both PCs.
+6. Test the shell switch and restore script in a test user account.
