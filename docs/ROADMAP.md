@@ -41,7 +41,7 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [x] Startup integration in Standard Shell Mode (HKCU Run value `AURAShell`; no admin; no shell registry change)
 - [x] Crash handling and diagnostics (panic hook writes `crash-*.log`)
 - [x] Dev PC check: build, config unit tests, host smoke test, startup entry round trip
-- [ ] Surface Pro 6 check: host window, startup entry, log file
+- [x] Surface Pro 6 check: `--smoke-test 3` host window (2736x1824, exit 0), startup entry round trip (entry removed after test). Interactive Esc close and log file on device still to check.
 - [ ] M1 exit review
 
 ## Working rules
