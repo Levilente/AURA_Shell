@@ -43,12 +43,52 @@ Measured on the Surface Pro 6 (Windows 11, build 10.0.26300.9974) with `aura-pro
 
 So on this device `SM_CONVERTIBLESLATEMODE` does follow the Type Cover. It is a useful second signal. The device presence check stays the primary signal, because it names the exact Type Cover device and ignores other keyboards.
 
-Still missing: the HID and USB device lists with the cover attached and detached. Without them there is no device signature yet.
+## Type Cover device signature (measured)
+
+From the `aura-probe devices HID` and `devices USB` runs on the Surface Pro 6, Type Cover attached vs. detached:
+
+Attached only (all 10 HID collections):
+
+```text
+HID\VID_045E&PID_09C0&Col01\6&1c2aa645&0&0000
+HID\VID_045E&PID_09C0&Col02\6&1c2aa645&0&0001
+HID\VID_045E&PID_09C0&Col03\6&1c2aa645&0&0002
+HID\VID_045E&PID_09C0&Col04\6&1c2aa645&0&0003
+HID\VID_045E&PID_09C0&Col05\6&1c2aa645&0&0004
+HID\VID_045E&PID_09C0&Col06\6&1c2aa645&0&0005
+HID\VID_045E&PID_09C0&Col07\6&1c2aa645&0&0006
+HID\VID_045E&PID_09C0&Col08\6&1c2aa645&0&0007
+HID\VID_045E&PID_09C0&Col09\6&1c2aa645&0&0008
+HID\VID_045E&PID_09C0&Col0A\6&1c2aa645&0&0009
+```
+
+Attached only (USB node):
+
+```text
+USB\VID_045E&PID_09C0\5&2c705bfe&0&7
+```
+
+What the diff shows:
+
+- Device counts: 28 HID / 4 USB attached, 18 HID / 3 USB detached. The difference is exactly the Type Cover nodes.
+- All 10 HID collections and the USB node come and go together. No partial attach was seen in this capture.
+- The instance paths are the same after detach and re-attach (`6&1c2aa645`). The signature is stable across attach cycles.
+- Other devices did not change: Intel HID over I2C (`VEN_8086&DEV_9D3E`), Surface HID (`MSHW0125`), Bluetooth (`Vid_8087&Pid_0AC2`), the Qualcomm/other USB device (`VID_1286&PID_204C`), and the Microsoft USB device `VID_045E&PID_0306`.
+- `VID_045E&PID_0306` is not the cover. It stayed present when the cover was detached.
+
+## Detection rule
+
+- Cover attached = a present device ID starts with `HID\VID_045E&PID_09C0&` or `USB\VID_045E&PID_09C0\`.
+- Match the vendor and product ID (`VID_045E&PID_09C0`), not the full instance path. The path can change after a firmware or driver update.
+- Use only the present device list (`CM_GETIDLIST_FILTER_PRESENT`). The 10 HID collections are one logical cover.
+- Generic USB or Bluetooth keyboards have other IDs. They do not match.
+- `SM_CONVERTIBLESLATEMODE` stays a second check (1 = attached, 0 = detached on this device).
 
 ## Open questions for the Surface test
 
-- Do the cover device IDs include the vendor (for example `MSHW` or `VID_045E`) or only generic HID IDs?
-- Does the cover enumerate as one device or several? Does a partial attach create a false "attached" state?
-- How long does Windows take to report attach and detach?
-- What changes after sleep or resume with the cover attached?
-- Does the firmware expose a posture signal that is better than device presence?
+- [answered] The IDs include the vendor and product: `VID_045E&PID_09C0`.
+- [answered] The cover is 10 HID collections plus 1 USB node. All appeared together in this capture.
+- How long does Windows take to report attach and detach? (Not measured yet. The probe ran on a 5 s wait, but did not time the event.)
+- What changes after sleep or resume with the cover attached? (Not measured yet.)
+- Does the firmware expose a posture signal that is better than device presence? (Answered in part: `SM_CONVERTIBLESLATEMODE` follows the cover on this device. Device presence names the exact cover, so it stays the primary signal.)
+- Does a cover with a different firmware or SKU use the same PID? Test with another cover if one is available.

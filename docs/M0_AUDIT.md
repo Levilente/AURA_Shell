@@ -71,15 +71,25 @@ What this shows:
 - `SM_CONVERTIBLESLATEMODE` does change with the Type Cover on this device: 1 with the cover attached, 0 after detach. The firmware reports the posture.
 - The PnP presence check stays the primary Type Cover signal. `SM_CONVERTIBLESLATEMODE` can be a second check.
 
+Type Cover device capture (the 6 files are in `prototypes/aura-probe/`, ignored by git):
+
+| State | HID devices | USB devices |
+|---|---|---|
+| Type Cover attached | 28 | 4 |
+| Type Cover detached | 18 | 3 |
+| Type Cover attached again | 28 | 4 |
+
+The extra nodes are the Type Cover: `VID_045E&PID_09C0` (10 HID collections + 1 USB node). The signature is the same on re-attach. See `TYPE_COVER_DETECTION.md` for the full list and the detection rule.
+
 Still open:
 
-- The HID and USB device lists (attached, detached, attached again) are not on the NAS yet. The files are in `C:\Users\levil\Downloads` on the Surface. The Type Cover device signature needs these lists.
 - Real touch, pen, and rotation tests are not done yet.
+- Cover timing, sleep/resume, and partial attach are not tested yet.
 
 ## Next M0 tasks
 
 1. Write `ARCHITECTURE.md` (done in this pass).
-2. On the Surface: copy the `sp6_*.txt` files to the NAS. Diff the HID and USB lists to find the Type Cover signature.
+2. On the Surface: Type Cover signature captured (done).
 3. On the Surface: test real touch, pen, rotation, and sleep/resume.
 4. On the Surface: test AUMID launch, file dialogs, and toast notifications without Explorer.
 5. Benchmark candidate UI frameworks on both PCs.

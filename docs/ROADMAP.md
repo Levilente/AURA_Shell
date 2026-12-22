@@ -24,7 +24,7 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [x] Check shell registry values (read only)
 - [x] Verify Rust toolchain and build a Win32 prototype
 - [x] Prototype HWND discovery and tracking
-- [ ] Capture Surface Pro 6 hardware and Type Cover signals (needs device)
+- [x] Capture Surface Pro 6 hardware and Type Cover signals (touch/pen metrics, posture, Type Cover IDs `VID_045E&PID_09C0`)
 - [ ] Test touch, pen, rotation on device
 - [ ] Shell replacement tests in a test account (needs restore script first)
 - [ ] UI framework benchmark on both machines
