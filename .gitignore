@@ -1,0 +1,15 @@
+# Rust build output
+target/
+
+# Freebuff local state
+.freebuff/
+
+# Chat attachments (copies, not project files)
+.cloud-attachments/
+
+# Probe output captures
+sp6_*.txt
+
+# OS junk
+Thumbs.db
+desktop.ini

@@ -1,0 +1,58 @@
+# Surface Pro 6 Target Profile
+
+This file describes the test device. Values marked "verify" must be filled in on the real device.
+
+## Reference hardware (from the masterplan, to verify on the device)
+
+| Item | Target |
+|---|---|
+| CPU | 8th Gen Intel Core (i5-8250U / i7-8650U) — verify |
+| GPU | Intel UHD Graphics 620 |
+| Display | 12.3 inch PixelSense, 2736 x 1824, 3:2 |
+| Touch | 10-point multitouch — verify with `aura-probe touch` |
+| Pen | Surface Pen |
+| Keyboard | Detachable Type Cover |
+| Orientation | Portrait and landscape |
+
+## Windows build on the test device
+
+Not yet recorded. Run on the device:
+
+```powershell
+Get-CimInstance Win32_OperatingSystem | Select Caption,Version,BuildNumber,OSArchitecture
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" | Select Shell,AutoRestartShell
+```
+
+Windows 11 Home and Pro do not have Shell Launcher. The `Winlogon\Shell` value is the path on those editions.
+
+## Runtime checks to do first on the device
+
+```text
+aura-probe.exe all          > sp6_all.txt
+aura-probe.exe devices HID  > sp6_hid_attached.txt
+# detach the Type Cover, wait 5 s
+aura-probe.exe devices HID  > sp6_hid_detached.txt
+aura-probe.exe touch
+# attach the Type Cover, wait 5 s
+aura-probe.exe devices HID  > sp6_hid_attached2.txt
+```
+
+Compare the files. The device IDs that appear only when the cover is attached are the Type Cover signature for `TYPE_COVER_DETECTION.md`.
+
+## Performance goals (not measured)
+
+| Metric | Goal |
+|---|---|
+| Frame rate during animation | 60 FPS where possible |
+| Touch to visual feedback | under 16 ms target |
+| Home transition | 250-350 ms |
+| Cold shell start | under 3 s target |
+| Idle CPU / GPU | as close to zero as possible |
+
+Measure with the high, balanced, and battery-saver profiles on the UHD 620. Numbers go into `PERFORMANCE_BUDGET.md`.
+
+## Graphics profile defaults for this device
+
+- Default: Balanced.
+- Battery saver or GPU pressure: fewer blur layers, no dynamic shadows.
+- Never blur full screen every frame. Blur is cached and shared.
