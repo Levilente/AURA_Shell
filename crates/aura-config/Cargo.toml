@@ -1,0 +1,9 @@
+[package]
+name = "aura-config"
+version.workspace = true
+edition.workspace = true
+description = "Versioned configuration and schema migration for AURA"
+
+[dependencies]
+serde = { workspace = true }
+toml = { workspace = true }

@@ -5,7 +5,7 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 | Feasibility audit, prototypes, docs | In progress |
-| M1 | Rust shell host, config, logging, Standard Shell startup | Not started |
+| M1 | Rust shell host, config, logging, Standard Shell startup | In progress (dev build green; Surface check open) |
 | M2 | Visual engine, materials, animation, DPI, profiles | Not started |
 | M3 | Home, app grid, dock, app drawer | Not started |
 | M4 | Gesture engine | Not started |
@@ -30,6 +30,19 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [ ] UI framework benchmark on both machines
 - [x] Masterplan revision: M5A navigation and presentation layer added to docs
 - [ ] M0 exit review
+
+## M1 checklist
+
+- [x] Rust shell host (`crates/aura-shell`)
+- [x] Fullscreen host window (real top-level window, Standard Shell Mode, not topmost)
+- [x] Application lifecycle (single instance, clean shutdown, Esc exit, `--smoke-test`)
+- [x] Configuration and migration system (`crates/aura-config`, schema v1, backup before migrate)
+- [x] Structured logging (`%LOCALAPPDATA%\AURA\logs\aura-shell.log`, 2 MiB rotation)
+- [x] Startup integration in Standard Shell Mode (HKCU Run value `AURAShell`; no admin; no shell registry change)
+- [x] Crash handling and diagnostics (panic hook writes `crash-*.log`)
+- [x] Dev PC check: build, config unit tests, host smoke test, startup entry round trip
+- [ ] Surface Pro 6 check: host window, startup entry, log file
+- [ ] M1 exit review
 
 ## Working rules
 

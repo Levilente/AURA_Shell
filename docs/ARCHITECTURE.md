@@ -37,7 +37,9 @@ aura-shell.exe
 | `aura-present` | launch presentation and per-app profiles | M5A |
 | `aura-files` | file manager core | M9 |
 
-For M0 there is only `prototypes/aura-probe`. It gives evidence for the tracker design.
+M0 has only `prototypes/aura-probe`. It gives evidence for the tracker design.
+
+M1 adds the workspace at the repo root with three crates under `crates/`: `aura-config` (versioned config and migration), `aura-platform` (Win32 wrappers: DPI, single instance, per-user startup entry), and `aura-shell` (host window, logging, crash diagnostics, lifecycle). All M1 code runs in Standard Shell Mode next to `explorer.exe`. No shell registry value is changed.
 
 ## Window tracker design (from M0 evidence)
 

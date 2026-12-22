@@ -1,0 +1,18 @@
+[package]
+name = "aura-shell"
+version.workspace = true
+edition.workspace = true
+description = "AURA shell host: fullscreen host window, lifecycle, Standard Shell Mode startup"
+
+[dependencies]
+aura-config = { path = "../aura-config" }
+aura-platform = { path = "../aura-platform" }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing-appender = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
