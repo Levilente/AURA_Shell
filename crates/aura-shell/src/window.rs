@@ -38,8 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassExW, SetTimer,
     ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, IDC_ARROW, MSG, SM_CXSCREEN,
     SM_CYSCREEN, SW_SHOW, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_POPUP,
-    WS_VISIBLE,
+    WM_DPICHANGED, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_SIZE, WM_TIMER,
+    WNDCLASSEXW, WS_POPUP, WS_VISIBLE,
 };
 
 const CLASS_NAME: &str = "AuraShellHostClass";
@@ -50,6 +50,12 @@ const ANIMATION_FRAME_MS: u32 = 16;
 const REVEAL_SECONDS: f32 = 0.45;
 const VK_ESCAPE: usize = 0x1B;
 const VK_TAB: usize = 0x09;
+const VK_LEFT: usize = 0x25;
+const VK_RIGHT: usize = 0x27;
+/// Horizontal drag distance (logical px) that counts as a page swipe.
+const SWIPE_DISTANCE: f32 = 60.0;
+/// Max movement (logical px) for a press to count as a tap.
+const TAP_SLOP: f32 = 12.0;
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
 
 // COLORREF is 0x00BBGGRR.
@@ -71,6 +77,8 @@ struct UiState {
     apps: Vec<AppEntry>,
     drawer_open: bool,
     query: String,
+    page: usize,
+    pages: usize,
     hits: Vec<aura_ui::home::HitArea>,
 }
 
@@ -80,9 +88,18 @@ fn ui_cell() -> &'static Mutex<UiState> {
             apps: Vec::new(),
             drawer_open: false,
             query: String::new(),
+            page: 0,
+            pages: 1,
             hits: Vec::new(),
         })
     })
+}
+
+/// Press position (logical px) between WM_LBUTTONDOWN and WM_LBUTTONUP.
+static PRESS: OnceLock<Mutex<Option<(f32, f32)>>> = OnceLock::new();
+
+fn press_cell() -> &'static Mutex<Option<(f32, f32)>> {
+    PRESS.get_or_init(|| Mutex::new(None))
 }
 
 /// Set the app list for the Home grid and App Drawer. Called before `create`.
@@ -328,12 +345,22 @@ fn build_frame(state: &GpuState) -> Frame {
                 apps: &ui.apps,
                 drawer_open: ui.drawer_open,
                 query: &ui.query,
+                page: ui.page,
                 clock: &clock,
                 date: &date,
                 battery: &battery,
             };
             home::build(&mut frame, &home_state, logical_w, logical_h)
         };
+        let pages = hits
+            .iter()
+            .filter_map(|h| match h.kind {
+                HitKind::Page(p) => Some(p + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(1);
+        ui.pages = pages;
         ui.hits = hits;
     }
     frame
@@ -491,6 +518,12 @@ unsafe extern "system" fn wnd_proc(
                     render_now();
                 }
                 LRESULT(0)
+            } else if wparam.0 == VK_LEFT || wparam.0 == VK_RIGHT {
+                let step = if wparam.0 == VK_RIGHT { 1 } else { -1 };
+                if change_page(step) {
+                    render_now();
+                }
+                LRESULT(0)
             } else {
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
@@ -505,8 +538,30 @@ unsafe extern "system" fn wnd_proc(
             let px = (lparam.0 & 0xFFFF) as u16 as i16 as f32;
             let py = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
             let scale = current_scale(hwnd).max(0.5);
-            if handle_click(px / scale, py / scale) {
-                render_now();
+            if let Ok(mut press) = press_cell().lock() {
+                *press = Some((px / scale, py / scale));
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            let px = (lparam.0 & 0xFFFF) as u16 as i16 as f32;
+            let py = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
+            let scale = current_scale(hwnd).max(0.5);
+            let x = px / scale;
+            let y = py / scale;
+            let start = press_cell().lock().ok().and_then(|mut p| p.take());
+            if let Some((sx, sy)) = start {
+                let dx = x - sx;
+                let dy = y - sy;
+                if dx.abs() >= SWIPE_DISTANCE && dx.abs() > dy.abs() {
+                    // Swipe left = next page, swipe right = previous page.
+                    let step = if dx < 0.0 { 1 } else { -1 };
+                    if change_page(step) {
+                        render_now();
+                    }
+                } else if dx.abs() <= TAP_SLOP && dy.abs() <= TAP_SLOP && handle_click(x, y) {
+                    render_now();
+                }
             }
             LRESULT(0)
         }
@@ -573,6 +628,7 @@ fn current_scale(hwnd: HWND) -> f32 {
 fn toggle_drawer() -> bool {
     if let Ok(mut ui) = ui_cell().lock() {
         ui.drawer_open = !ui.drawer_open;
+        ui.page = 0;
         if !ui.drawer_open {
             ui.query.clear();
         }
@@ -587,7 +643,21 @@ fn close_drawer_if_open() -> bool {
         if ui.drawer_open {
             ui.drawer_open = false;
             ui.query.clear();
+            ui.page = 0;
             tracing::info!(target: "home", "app drawer closed");
+            return true;
+        }
+    }
+    false
+}
+
+fn change_page(step: i32) -> bool {
+    if let Ok(mut ui) = ui_cell().lock() {
+        let pages = ui.pages.max(1) as i32;
+        let next = (ui.page as i32 + step).clamp(0, pages - 1) as usize;
+        if next != ui.page {
+            ui.page = next;
+            tracing::info!(target: "home", page = next + 1, pages, "page changed");
             return true;
         }
     }
@@ -602,6 +672,7 @@ fn edit_query(ch: u32) -> bool {
         match ch {
             8 => {
                 ui.query.pop();
+                ui.page = 0;
                 true
             }
             32..=126 => {
@@ -610,6 +681,7 @@ fn edit_query(ch: u32) -> bool {
                         ui.query.push(c);
                     }
                 }
+                ui.page = 0;
                 true
             }
             _ => false,
@@ -654,10 +726,19 @@ fn handle_click(x: f32, y: f32) -> bool {
                 log_app_click(&ui.apps, index);
                 false
             }
+            Some(HitKind::Page(p)) => {
+                if ui.page != p {
+                    ui.page = p;
+                    true
+                } else {
+                    false
+                }
+            }
             Some(HitKind::DrawerPanel) | Some(HitKind::SearchBox) => false,
             None => {
                 ui.drawer_open = false;
                 ui.query.clear();
+                ui.page = 0;
                 tracing::info!(target: "home", "app drawer closed by outside tap");
                 true
             }
@@ -666,8 +747,17 @@ fn handle_click(x: f32, y: f32) -> bool {
         match clicked {
             Some(HitKind::ToggleDrawer) => {
                 ui.drawer_open = true;
+                ui.page = 0;
                 tracing::info!(target: "home", "app drawer opened");
                 true
+            }
+            Some(HitKind::Page(p)) => {
+                if ui.page != p {
+                    ui.page = p;
+                    true
+                } else {
+                    false
+                }
             }
             Some(HitKind::App(index)) => {
                 log_app_click(&ui.apps, index);

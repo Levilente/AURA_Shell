@@ -7,7 +7,7 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 | M0 | Feasibility audit, prototypes, docs | In progress |
 | M1 | Rust shell host, config, logging, Standard Shell startup | In progress (dev build green; Surface check open) |
 | M2 | Visual engine, materials, animation, DPI, profiles | In progress (dev build green; Surface visual check passed 2026-12-22; Surface `--bench 5` and exit review open) |
-| M3 | Home, app grid, dock, app drawer | In progress (text, Home, app grid, dock, app drawer, search filter; app pages, favorites/folders, real icons and launch open) |
+| M3 | Home, app grid, dock, app drawer | In progress (text, Home, app grid, pages with swipe, dock, app drawer, search filter; favorites/folders, real icons and launch open) |
 | M4 | Gesture engine | Not started |
 | M5 | App discovery, launch, HWND tracker, previews | Not started |
 | M5A | Immersive app presentation and Android-style navigation (pill, edge Back, arbitration) | Not started |
@@ -55,12 +55,14 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [x] Search filter: typing in the drawer filters apps by name (case-insensitive); Backspace edits
 - [x] Tap/keyboard input on the host window (WM_LBUTTONDOWN, WM_KEYDOWN, WM_CHAR), rendered on demand
 - [x] Tests: 35 workspace tests (9 config, 24 ui incl. home layout/filter, 2 shell app listing)
-- [x] Dev PC check: release GPU smoke test exit 0; `--bench 3` with Home UI: 124.2 fps, avg 8.04 ms, p95 16.59 ms
-- [ ] App grid pages (swipe or button to change page; for now page 1 shows the first 12 apps in landscape)
+- [x] Dev PC check: release GPU smoke test exit 0; `--bench 3` with Home UI (no sample panel): 178.8 fps, avg 5.59 ms, p95 11.57 ms
+- [x] App grid pages: swipe left/right (tap-drag), Left/Right arrow keys, or tap a page dot; the App Drawer grid pages the same way
+- [x] Retire the M2 sample glass panel from the Home screen (it showed behind the app grid). Glass dock stays; drawer panel uses a solid rounded surface.
+- [x] Surface Pro 6 check (first look, screenshot 2026-12-22): clock, date, battery, tile grid, text, dots, dock all drawn correctly; drawer not yet checked on device
 - [ ] Favorites and folders (config storage, add/remove, folder open)
 - [ ] Real app icons and naming cleanup (M5 discovery gives icons and launch)
 - [ ] App launch from a tile (M5)
-- [ ] Surface Pro 6 check: Home screen look, drawer open/close, search with Type Cover and touch keyboard
+- [ ] Surface Pro 6 re-check after the sample panel removal: Home look, swipe pages, drawer open/close, search with touch keyboard
 - [ ] M3 exit review
 
 ## M1 checklist

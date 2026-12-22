@@ -100,13 +100,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
     var col = wallpaper(uv);
 
-    // Reveal: panel slides up and fades in with fx.w (0..1).
+    // Reveal: the dock slides up and fades in with fx.w (0..1).
+    // The M2 sample glass panel is retired: Home content is drawn by the UI
+    // overlay (ui.wgsl). `glass_rect` stays reserved in the uniform layout.
     let reveal = clamp(p.fx.w, 0.0, 1.0);
     let slide = (1.0 - reveal) * 0.10;
-
-    var panel = p.glass_rect;
-    panel.y = panel.y + slide;
-    col = glass_layer(col, uv, aspect, panel, p.glass_tint.rgb, p.glass_tint.a * reveal, p.fx.x, p.fx.y, p.fx.z);
 
     var dock = p.dock_rect;
     dock.y = dock.y + slide * 0.5;

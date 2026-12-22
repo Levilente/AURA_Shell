@@ -68,6 +68,7 @@ pub enum HitKind {
     ToggleDrawer,
     SearchBox,
     DrawerPanel,
+    Page(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,6 +91,8 @@ pub struct HomeState<'a> {
     pub apps: &'a [AppEntry],
     pub drawer_open: bool,
     pub query: &'a str,
+    /// Current page index, shared by the Home grid and the App Drawer grid.
+    pub page: usize,
     pub clock: &'a str,
     pub date: &'a str,
     pub battery: &'a str,
@@ -124,6 +127,35 @@ fn app_tile(
         w: tile + 16.0,
         h: tile + 34.0,
     });
+}
+
+fn page_dots(
+    frame: &mut Frame,
+    hits: &mut Vec<HitArea>,
+    theme: &Theme,
+    center_x: f32,
+    y: f32,
+    pages: usize,
+    active: usize,
+) {
+    let dot_spacing = 18.0;
+    let dots_w = (pages - 1) as f32 * dot_spacing;
+    for page in 0..pages {
+        let cx = center_x - dots_w * 0.5 + page as f32 * dot_spacing;
+        let color = if page == active {
+            theme.accent
+        } else {
+            Rgba::rgba(theme.text_secondary.r, theme.text_secondary.g, theme.text_secondary.b, 110)
+        };
+        frame.rounded_rect(cx - 4.0, y - 4.0, 8.0, 8.0, 4.0, color);
+        hits.push(HitArea {
+            kind: HitKind::Page(page),
+            x: cx - 14.0,
+            y: y - 16.0,
+            w: 28.0,
+            h: 32.0,
+        });
+    }
 }
 
 /// Build one Home frame (or the App Drawer when `drawer_open`) and return hit areas.
@@ -196,14 +228,16 @@ pub fn build(frame: &mut Frame, state: &HomeState, width: f32, height: f32) -> V
     let rows = (((height - grid_top - dock_zone) / cell_h).floor() as usize).max(1);
     let per_page = (cols * rows).max(1);
     let pages = ((state.apps.len() + per_page - 1) / per_page).max(1);
+    let page = state.page.min(pages - 1);
     let start_x = (width - cols as f32 * cell_w) * 0.5;
 
-    for (slot, app) in state.apps.iter().take(per_page).enumerate() {
+    let first = page * per_page;
+    for (slot, app) in state.apps.iter().skip(first).take(per_page).enumerate() {
         let row = slot / cols;
         let col = slot % cols;
         let tx = start_x + col as f32 * cell_w + (cell_w - 92.0) * 0.5;
         let ty = grid_top + row as f32 * cell_h;
-        app_tile(frame, &mut hits, theme, app, slot, tx, ty, 92.0, 40.0);
+        app_tile(frame, &mut hits, theme, app, first + slot, tx, ty, 92.0, 40.0);
     }
     if state.apps.is_empty() {
         frame.text(
@@ -215,19 +249,8 @@ pub fn build(frame: &mut Frame, state: &HomeState, width: f32, height: f32) -> V
         );
     }
 
-    // Page dots.
-    let dot_y = height - 134.0;
-    let dot_spacing = 18.0;
-    let dots_w = (pages - 1) as f32 * dot_spacing;
-    for page in 0..pages {
-        let cx = width * 0.5 - dots_w * 0.5 + page as f32 * dot_spacing;
-        let color = if page == 0 {
-            theme.accent
-        } else {
-            Rgba::rgba(theme.text_secondary.r, theme.text_secondary.g, theme.text_secondary.b, 110)
-        };
-        frame.rounded_rect(cx - 4.0, dot_y - 4.0, 8.0, 8.0, 4.0, color);
-    }
+    // Page dots (tap a dot to jump to that page).
+    page_dots(frame, &mut hits, theme, width * 0.5, height - 134.0, pages, page);
 
     // Dock tiles inside the soft-acrylic dock drawn by the glass renderer.
     // Dock rect (logical): 440 x 72, center y = height - 72.
@@ -327,10 +350,13 @@ fn build_drawer(frame: &mut Frame, state: &HomeState, width: f32, height: f32, h
     let cell_h = 116.0;
     let grid_top = sy + 72.0;
     let grid_left = panel_x + 28.0;
-    let rows_cap = (((panel_y + panel_h - 20.0 - grid_top) / cell_h).floor() as usize).max(1);
-    let per_page = cols * rows_cap;
+    let rows_cap = (((panel_y + panel_h - 56.0 - grid_top) / cell_h).floor() as usize).max(1);
+    let per_page = (cols * rows_cap).max(1);
+    let pages = ((matches.len() + per_page - 1) / per_page).max(1);
+    let page = state.page.min(pages - 1);
+    let first = page * per_page;
 
-    for (slot, &app_index) in matches.iter().take(per_page).enumerate() {
+    for (slot, &app_index) in matches.iter().skip(first).take(per_page).enumerate() {
         let Some(app) = state.apps.get(app_index) else {
             continue;
         };
@@ -339,6 +365,9 @@ fn build_drawer(frame: &mut Frame, state: &HomeState, width: f32, height: f32, h
         let x = grid_left + col as f32 * cell_w + (cell_w - 64.0) * 0.5;
         let y = grid_top + row as f32 * cell_h;
         app_tile(frame, hits, theme, app, app_index, x, y, 64.0, 28.0);
+    }
+    if pages > 1 {
+        page_dots(frame, hits, theme, panel_x + panel_w * 0.5, panel_y + panel_h - 24.0, pages, page);
     }
     if matches.is_empty() && !state.apps.is_empty() {
         frame.text(panel_x + 32.0, grid_top + 8.0, 16.0, theme.text_secondary, "No apps match.");
@@ -388,6 +417,7 @@ mod tests {
             apps: &list,
             drawer_open: false,
             query: "",
+            page: 0,
             clock: "14:05",
             date: "Monday, 22 December",
             battery: "82%",
@@ -410,6 +440,7 @@ mod tests {
             apps: &list,
             drawer_open: true,
             query: "note",
+            page: 0,
             clock: "14:05",
             date: "Monday, 22 December",
             battery: "82%",
@@ -427,5 +458,49 @@ mod tests {
             .collect();
         assert_eq!(app_hits, vec![3]); // only Notepad
         assert!(frame.texts.iter().any(|t| t.text.contains("note")));
+    }
+
+    #[test]
+    fn pages_show_different_tiles_and_dots_are_tappable() {
+        let theme = Theme::dark();
+        let list: Vec<AppEntry> = (0..40)
+            .map(|i| AppEntry { name: format!("App {i:02}") })
+            .collect();
+        let state = HomeState {
+            theme: &theme,
+            apps: &list,
+            drawer_open: false,
+            query: "",
+            page: 0,
+            clock: "14:05",
+            date: "Monday, 22 December",
+            battery: "82%",
+        };
+        let app_indices = |hits: &[HitArea]| -> Vec<usize> {
+            hits.iter()
+                .filter_map(|h| match h.kind {
+                    HitKind::App(i) => Some(i),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut frame = Frame::default();
+        let hits = build(&mut frame, &state, 1368.0, 912.0);
+        assert!(hits.iter().any(|h| h.kind == HitKind::Page(1)));
+        let page0 = app_indices(&hits);
+        assert!(page0.contains(&0));
+        assert!(!page0.contains(&16)); // landscape: 4 cols x 4 rows = 16 per page
+        assert!(!hits.iter().any(|h| matches!(h.kind, HitKind::Page(3)))); // 40 apps = 3 pages
+
+        let state1 = HomeState { page: 1, ..state };
+        let mut frame1 = Frame::default();
+        let hits1 = build(&mut frame1, &state1, 1368.0, 912.0);
+        assert!(app_indices(&hits1).contains(&16));
+
+        // Drawer grid pages too when the list is long.
+        let state2 = HomeState { drawer_open: true, ..state };
+        let mut frame2 = Frame::default();
+        let hits2 = build(&mut frame2, &state2, 1368.0, 912.0);
+        assert!(hits2.iter().any(|h| h.kind == HitKind::Page(1)));
     }
 }

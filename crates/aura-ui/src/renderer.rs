@@ -905,7 +905,8 @@ fn build_uniform(scene: &SceneState, width: f32, height: f32, srgb: bool) -> [f3
     u[12..15].copy_from_slice(&tint);
     u[15] = tint_strength;
 
-    // main panel: center (0.5, 0.44), half size in y units
+    // Reserved: the M2 sample glass panel is no longer drawn (Home content is
+    // the UI overlay). Values stay for uniform layout stability.
     u[16] = 0.5;
     u[17] = 0.44;
     u[18] = (panel_w * 0.5) / height;
@@ -989,17 +990,19 @@ mod tests {
     #[test]
     fn layer_sizes_scale_with_dpi() {
         let theme = Theme::dark();
-        let half_1x = 160.0 / 912.0; // 320 logical px panel at 1x on a 912 px tall screen
+        // Dock is 440 x 72 logical px. At 1x on a 912 px tall screen the half
+        // width in y units is 220 / 912.
+        let half_1x = 220.0 / 912.0;
 
         let mut s1 = scene(&theme, PerformanceProfile::Balanced, false);
         s1.scale = 1.0;
         let at_1x = build_uniform(&s1, 1368.0, 912.0, false);
-        assert!((at_1x[19] - half_1x).abs() < 1e-4);
+        assert!((at_1x[22] - half_1x).abs() < 1e-4);
 
         // Same logical size at 2x scale on a 2736x1824 screen gives the same uv rect.
         let mut s2 = scene(&theme, PerformanceProfile::Balanced, false);
         s2.scale = 2.0;
         let at_2x = build_uniform(&s2, 2736.0, 1824.0, false);
-        assert!((at_2x[19] - half_1x).abs() < 1e-4);
+        assert!((at_2x[22] - half_1x).abs() < 1e-4);
     }
 }

@@ -55,6 +55,9 @@ Do not do this on the main account.
    - Type a few letters (for example `not`): the grid shows only matching apps. Backspace removes a letter.
    - Tap outside the panel or press Esc: the drawer closes. Esc again closes the host window.
    - Send the `start menu apps found` count and the `app tile tapped` log line if a tile is tapped, plus any layout problems you see.
+   - Result 2026-12-22 (first look, screenshot): clock, date, battery, grid, text, dots and dock drawn correctly. The old M2 sample glass panel showed behind the grid; it is now removed.
+   - Swipe/pages check: on Home, swipe left (finger drag) or press Right arrow. The next page of apps must show and the active dot moves. Swipe right or Left arrow goes back. Tap a page dot to jump to that page. In the drawer with many apps, swipe or arrows also change the page.
+   - Drawer check: `All apps` or Tab opens it; tap outside or Esc closes it; typing filters; Backspace edits.
 
 ## Required matrix (full product)
 
