@@ -1,6 +1,6 @@
 # Performance Budget
 
-Status: targets only. No numbers measured yet. All numbers must come from the Surface Pro 6 (UHD 620) and the dev PC.
+Status: partially measured. The dev PC render loop is measured (see the results log). Surface Pro 6 numbers are still open.
 
 ## Targets
 
@@ -36,4 +36,6 @@ Switch profile automatically on battery saver or GPU pressure. Allow manual choi
 
 | Date | Device | Build | Metric | Value | Notes |
 |---|---|---|---|---|---|
-| - | - | - | - | - | no measurements yet |
+| 2026-12-22 | Dev PC, Intel UHD Graphics, DX12, 1920x1080 | aura-shell 0.1.0 release, M2 | Render loop, Balanced profile (8 blur taps, 2 glass layers, shadows on, vsync off) | 129.4 fps; avg 7.73 ms; p95 15.19 ms; max 31.62 ms | `aura-shell --bench 5`; 647 frames in 5.00 s; dark theme; 1920x1080 |
+| 2026-12-22 | Dev PC, Intel UHD Graphics, DX12, 1920x1080 | aura-shell 0.1.0 debug, M2 | Reveal animation (0.45 s ease-out, 16 ms timer) | 0.72 s wall time, timer stops when done | smoke test; includes first-frame shader compile |
+| - | Surface Pro 6, Intel UHD 620, 2736x1824 | - | Render loop, Balanced profile | not measured yet | run `aura-shell.exe --bench 5` and copy the line here |

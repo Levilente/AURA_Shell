@@ -6,6 +6,12 @@ Rule: AURA must never leave the device without a working way back to Explorer.
 
 No shell setting has been changed. The shell is still `explorer.exe`.
 
+## Scripts
+
+- `scripts/shell_backup.ps1` reads `Winlogon\Shell` and `Winlogon\AutoRestartShell` and writes `C:\ProgramData\AURA\shell-backup.json`. An old backup is kept as `.bak-<time>`. It changes nothing. `-DryRun` prints the values and writes no file.
+- `scripts/shell_restore.ps1` puts both values back from the backup file. It needs an elevated prompt for the real HKLM key. `-DryRun` shows what would change. `-SelfTest` runs the real backup and restore functions against a scratch key under HKCU (`HKCU:\Software\AURAShellScriptTest`), then deletes it. It does not touch HKLM.
+- Tested on the dev PC (2026-12-22): `shell_backup.ps1 -DryRun` printed `Shell = explorer.exe`, `AutoRestartShell = 1`; `shell_restore.ps1 -SelfTest` passed; the scratch key was removed. Not yet run against the real shell values on the Surface.
+
 ## Before the first shell change (mandatory)
 
 1. Read and save the current values:

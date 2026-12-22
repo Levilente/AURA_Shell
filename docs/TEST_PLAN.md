@@ -29,6 +29,25 @@ Do these in a separate admin-created account, after the restore script is tested
 
 Do not do this on the main account.
 
+## M0 close-out on the Surface Pro 6
+
+1. Touch, pen, and rotation:
+   - Run `aura-probe.exe touch` in landscape and in portrait. The digitizer values must not change; note the screen size change.
+   - Draw with the pen and with one finger in a paint or whiteboard app. Note any lag or lost strokes.
+   - Rotate while an app is open. Note which apps redraw correctly.
+   - Send the results to the dev side for `docs/M0_AUDIT.md`.
+2. Shell test in a separate test account only:
+   - In an elevated PowerShell in `scripts`, run `.\shell_backup.ps1`. Keep `C:\ProgramData\AURA\shell-backup.json`.
+   - Optional: in the test account only, set a non-Explorer shell and confirm what still works (file dialogs, AUMID launch, toasts, touch keyboard).
+   - Run `.\shell_restore.ps1` and sign out and in. Explorer must come back. Never do this on the main account.
+3. Benchmark on the Surface:
+   - Copy `bin\aura-shell.exe` to a local folder (the NAS share does not run exe files).
+   - Run `aura-shell.exe --bench 5` and send the `AURA render benchmark:` line for `docs/PERFORMANCE_BUDGET.md`.
+4. M2 visual check:
+   - Run `aura-shell.exe --smoke-test 4`, or `aura-shell.exe` and press Esc.
+   - Expect: dark wallpaper with two soft glows, a frosted glass panel that slides and fades in (about 0.45 s) with a blurred backdrop and soft shadow, a soft-acrylic dock near the bottom, crisp edges. No GDI fallback text.
+   - Send the `gpu renderer ready` log line from `%LOCALAPPDATA%\AURA\logs\aura-shell.log` (adapter, format, size, scale).
+
 ## Required matrix (full product)
 
 - Type Cover attached and detached.

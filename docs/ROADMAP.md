@@ -6,7 +6,7 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 |---|---|---|
 | M0 | Feasibility audit, prototypes, docs | In progress |
 | M1 | Rust shell host, config, logging, Standard Shell startup | In progress (dev build green; Surface check open) |
-| M2 | Visual engine, materials, animation, DPI, profiles | Not started |
+| M2 | Visual engine, materials, animation, DPI, profiles | In progress (dev build green; Surface visual check and benchmark open) |
 | M3 | Home, app grid, dock, app drawer | Not started |
 | M4 | Gesture engine | Not started |
 | M5 | App discovery, launch, HWND tracker, previews | Not started |
@@ -25,11 +25,24 @@ Milestones follow the masterplan. A milestone starts only when the one before it
 - [x] Verify Rust toolchain and build a Win32 prototype
 - [x] Prototype HWND discovery and tracking
 - [x] Capture Surface Pro 6 hardware and Type Cover signals (touch/pen metrics, posture, Type Cover IDs `VID_045E&PID_09C0`)
-- [ ] Test touch, pen, rotation on device
-- [ ] Shell replacement tests in a test account (needs restore script first)
-- [ ] UI framework benchmark on both machines
+- [ ] Test touch, pen, rotation on device (steps in docs/TEST_PLAN.md)
+- [ ] Shell replacement tests in a test account (backup/restore scripts ready; self-test passed on dev PC; device test open)
+- [ ] UI framework benchmark on both machines (framework chosen: custom wgpu renderer; dev PC measured: 129.4 fps at 1080p Balanced; Surface run open)
 - [x] Masterplan revision: M5A navigation and presentation layer added to docs
-- [ ] M0 exit review
+- [ ] M0 exit review (see docs/M0_EXIT.md for the open device items)
+
+## M2 checklist
+
+- [x] Glass/material renderer (wgpu DX12 on the real HWND; backdrop blur, rounded glass, rim highlight, soft shadow)
+- [x] Blur and shadow system (taps and shadow strength driven by material and profile)
+- [x] Animation engine (easings, interruptible tweens, 16 ms timer that stops when idle)
+- [x] Themes (dark and light; WCAG contrast tests)
+- [x] Scaling and DPI (per-monitor v2; DPI scale in the renderer; resize on WM_SIZE)
+- [x] Accessibility foundations (contrast checks, reduced-transparency option in config)
+- [x] Performance profiles (High, Balanced, BatterySaver budgets; selectable in config v2)
+- [x] Dev PC check: build, 28 tests, GPU smoke test, render benchmark (129.4 fps, 1920x1080, Intel UHD)
+- [ ] Surface Pro 6 check: visual check, DPI 2.0 layout, `--bench 5` numbers
+- [ ] M2 exit review
 
 ## M1 checklist
 

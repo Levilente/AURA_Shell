@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// The config schema version this build writes and understands.
-pub const CURRENT_CONFIG_VERSION: u32 = 1;
+pub const CURRENT_CONFIG_VERSION: u32 = 2;
 
 /// Sub-folder name under `%LOCALAPPDATA%`.
 pub const APP_DIR_NAME: &str = "AURA";
@@ -66,6 +66,46 @@ impl ModePreference {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    #[default]
+    Auto,
+    Dark,
+    Light,
+}
+
+impl ThemePreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemePreference::Auto => "auto",
+            ThemePreference::Dark => "dark",
+            ThemePreference::Light => "light",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PerformancePreference {
+    #[default]
+    Auto,
+    High,
+    Balanced,
+    BatterySaver,
+}
+
+impl PerformancePreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PerformancePreference::Auto => "auto",
+            PerformancePreference::High => "high",
+            PerformancePreference::Balanced => "balanced",
+            PerformancePreference::BatterySaver => "battery_saver",
+        }
+    }
+}
+
 /// User configuration. Missing fields take the default value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -77,6 +117,12 @@ pub struct Config {
     pub switch_debounce_ms: u32,
     /// Dev and test switch: Esc closes the host window. The real shell ignores Esc.
     pub exit_on_escape: bool,
+    /// Added in schema version 2.
+    pub theme: ThemePreference,
+    /// Added in schema version 2.
+    pub performance_profile: PerformancePreference,
+    /// Accessibility: no backdrop blur, opaque glass. Added in schema version 2.
+    pub reduced_transparency: bool,
 }
 
 impl Default for Config {
@@ -87,6 +133,9 @@ impl Default for Config {
             mode_preference: ModePreference::Auto,
             switch_debounce_ms: 1500,
             exit_on_escape: true,
+            theme: ThemePreference::Auto,
+            performance_profile: PerformancePreference::Auto,
+            reduced_transparency: false,
         }
     }
 }
@@ -329,6 +378,12 @@ fn migrate_step(table: &mut toml::Table, from: u32) -> Result<(), ConfigError> {
             table.insert("config_version".into(), toml::Value::Integer(1));
             Ok(())
         }
+        // Version 1 -> 2: added theme, performance_profile, reduced_transparency.
+        // Missing fields take their defaults during deserialization.
+        1 => {
+            table.insert("config_version".into(), toml::Value::Integer(2));
+            Ok(())
+        }
         other => Err(ConfigError::Invalid {
             field: "config_version",
             reason: format!("no migration path from version {other}"),
@@ -388,7 +443,7 @@ mod tests {
         let path = dir.join("config.toml");
         fs::write(
             &path,
-            "config_version = 1\nlog_level = \"debug\"\nmode_preference = \"tablet\"\nswitch_debounce_ms = 2000\n",
+            "config_version = 2\nlog_level = \"debug\"\nmode_preference = \"tablet\"\nswitch_debounce_ms = 2000\n",
         )
         .unwrap();
         let loaded = load(&path).unwrap();
@@ -419,12 +474,32 @@ mod tests {
         assert_eq!(fs::read_to_string(&backup).unwrap(), legacy);
 
         let new_text = fs::read_to_string(&path).unwrap();
-        assert!(new_text.contains("config_version = 1"));
+        assert!(new_text.contains("config_version = 2"));
 
         // Second load must not migrate again.
         let again = load(&path).unwrap();
         assert_eq!(again.status, LoadStatus::Loaded);
         assert_eq!(again.config, loaded.config);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_version_1_to_2_with_defaults() {
+        let dir = temp_dir("migrate-v1");
+        let path = dir.join("config.toml");
+        let legacy = "config_version = 1\nlog_level = \"debug\"\n";
+        fs::write(&path, legacy).unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.status, LoadStatus::Migrated { from: 1 });
+        assert_eq!(loaded.config.config_version, CURRENT_CONFIG_VERSION);
+        assert_eq!(loaded.config.log_level, LogLevel::Debug);
+        assert_eq!(loaded.config.theme, ThemePreference::Auto);
+        assert_eq!(loaded.config.performance_profile, PerformancePreference::Auto);
+        assert!(!loaded.config.reduced_transparency);
+
+        let backup = dir.join("config.toml.bak-v1");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), legacy);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -439,7 +514,7 @@ mod tests {
             err,
             ConfigError::NewerVersion {
                 found: 99,
-                supported: 1
+                supported: 2
             }
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), future);
@@ -450,7 +525,7 @@ mod tests {
     fn rejects_out_of_range_debounce() {
         let dir = temp_dir("debounce");
         let path = dir.join("config.toml");
-        fs::write(&path, "config_version = 1\nswitch_debounce_ms = 50\n").unwrap();
+        fs::write(&path, "config_version = 2\nswitch_debounce_ms = 50\n").unwrap();
         let err = load(&path).unwrap_err();
         assert!(matches!(
             err,

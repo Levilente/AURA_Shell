@@ -1,4 +1,4 @@
-//! AURA shell host (M1).
+//! AURA shell host (M1 + M2).
 //!
 //! Standard Shell Mode only: AURA runs as a normal application next to
 //! `explorer.exe`. No shell registry value is changed. Explorer stays as the
@@ -8,6 +8,7 @@
 //!   aura-shell                     run the Standard Shell Mode host window
 //!   aura-shell --startup           same, launched by the sign-in Run entry
 //!   aura-shell --smoke-test [s]    open the host, close after s seconds (default 3)
+//!   aura-shell --bench [s]         render benchmark, then close (default 5, 1-30 s)
 //!   aura-shell --install-startup   add the per-user Run entry (HKCU, no admin)
 //!   aura-shell --uninstall-startup
 //!   aura-shell --startup-status
@@ -25,6 +26,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum Command {
     Run { startup: bool },
     SmokeTest { seconds: u64 },
+    Bench { seconds: u64 },
     InstallStartup,
     UninstallStartup,
     StartupStatus,
@@ -48,6 +50,18 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::SmokeTest { seconds })
         }
+        Some("--bench") => {
+            let seconds = match args.get(1) {
+                None => 5,
+                Some(value) => value
+                    .parse::<u64>()
+                    .map_err(|_| format!("bad --bench value: {value}"))?,
+            };
+            if !(1..=30).contains(&seconds) {
+                return Err("--bench seconds must be between 1 and 30".into());
+            }
+            Ok(Command::Bench { seconds })
+        }
         Some("--install-startup") => Ok(Command::InstallStartup),
         Some("--uninstall-startup") => Ok(Command::UninstallStartup),
         Some("--startup-status") => Ok(Command::StartupStatus),
@@ -68,6 +82,7 @@ fn help() -> String {
          \x20 aura-shell                     run the host window (Esc closes it)\n\
          \x20 aura-shell --startup           same, launched by the sign-in Run entry\n\
          \x20 aura-shell --smoke-test [s]    open the host, close after s seconds (default 3)\n\
+         \x20 aura-shell --bench [s]         render benchmark, then close (default 5, 1-30 s)\n\
          \x20 aura-shell --install-startup   add the per-user Run entry (HKCU, no admin)\n\
          \x20 aura-shell --uninstall-startup remove the per-user Run entry\n\
          \x20 aura-shell --startup-status    show the per-user Run entry\n\
@@ -139,10 +154,17 @@ fn run(command: Command) -> Result<u8, Box<dyn std::error::Error>> {
         Command::Run { startup } => app::run_host(app::LaunchOptions {
             from_startup: startup,
             smoke_test_seconds: None,
+            bench_seconds: None,
         }),
         Command::SmokeTest { seconds } => app::run_host(app::LaunchOptions {
             from_startup: false,
             smoke_test_seconds: Some(seconds),
+            bench_seconds: None,
+        }),
+        Command::Bench { seconds } => app::run_host(app::LaunchOptions {
+            from_startup: false,
+            smoke_test_seconds: None,
+            bench_seconds: Some(seconds),
         }),
     }
 }

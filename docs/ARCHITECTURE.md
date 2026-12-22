@@ -64,9 +64,22 @@ Tablet UI adds four parts on top of the core shell (see `TABLET_NAVIGATION_AND_B
 
 The tracker from M0 is the base for this layer: presentation changes and Back profiles key on the foreground HWND and process.
 
+## UI framework decision (M0/M2)
+
+Decision: AURA uses its own renderer on wgpu (DX12 on Windows) in `crates/aura-ui`. Slint and iced are not used.
+
+Reasons:
+
+- The AURA Glass system needs direct control of backdrop blur taps, shadow, tint and per-profile effect budgets in one shader pass. A general UI toolkit would need custom hooks for each material.
+- One renderer owns DPI scaling, animation timing and event-driven redraws (no frames when idle).
+- Measured on the dev PC (Intel UHD Graphics, DX12, 1920x1080, Balanced): 129.4 fps, avg 7.73 ms, p95 15.19 ms with two glass layers and 8 blur taps.
+- Cost: text layout, real controls and accessibility controls must be built in `aura-ui` in later milestones. Contrast checks and the reduced-transparency switch are in place now.
+
+Still to check: Surface Pro 6 benchmark and visual check (`aura-shell.exe --bench 5`).
+
 ## Open decisions (need Surface data)
 
-- UI framework: Slint with wgpu, iced, or a custom wgpu renderer. Decide by benchmark.
+- [resolved] UI framework: custom wgpu renderer (`crates/aura-ui`).
 - How the shell host gets keyboard focus and global hotkeys when it is not the shell.
 - How AURA Files shows shell extensions or falls back when a shell extension fails.
 - How to show tray icons (many apps expect `Shell_NotifyIcon` to reach the taskbar).
